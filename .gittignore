@@ -1,0 +1,17 @@
+# MATLAB'ın otomatik yedekleri
+*.asv
+*.m~
+*.autosave
+
+# Derlenmiş dosyalar
+*.mex*
+codegen/
+slprj/
+*.slxc
+
+# Ham MIT-BIH verisi (herkes kendi bilgisayarına indirir)
+data/
+
+# İşletim sistemi dosyaları
+.DS_Store
+Thumbs.db
