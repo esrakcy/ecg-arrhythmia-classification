@@ -51,9 +51,5 @@ One `.mat` file per record, e.g. `data/processed/100.mat`, containing:
 | `labels` | M×1 char | AAMI class of each beat (N/S/V/F/Q) |
 | `split` | string | `"DS1"` or `"DS2"` |
 
-## Rules
 
-- Everything in the repo is written in English.
-- Never commit raw data.
-- Write clear commit messages, e.g. `Add notch filter for 60 Hz noise`.
 
