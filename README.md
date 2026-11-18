@@ -56,3 +56,4 @@ One `.mat` file per record, e.g. `data/processed/100.mat`, containing:
 - Everything in the repo is written in English.
 - Never commit raw data.
 - Write clear commit messages, e.g. `Add notch filter for 60 Hz noise`.
+
