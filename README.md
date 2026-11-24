@@ -49,6 +49,7 @@ One `.mat` file per record, e.g. `data/processed/100.mat`, containing:
 | `ecg_filt` | N×1 double | Filtered signal |
 | `r_peaks` | M×1 double | Reference R-peak sample indices (1-based) |
 | `labels` | M×1 char | AAMI class of each beat (N/S/V/F/Q) |
+| `orig_labels` | M×1 char | Original MIT-BIH beat code of each beat (N, L, R, A, V, …) |
 | `split` | string | `"DS1"` or `"DS2"` |
 
 
