@@ -103,3 +103,8 @@ legend('Raw', 'Filtered (filtfilt)', 'Location', 'northeast');
 title(['Record ' record_id ' - spectrum before and after filtering'])
 
 exportgraphics(gcf, fullfile(results_dir, ['record' record_id '_spectrum_before_after.png']));
+
+%% Check that the reusable function gives the same result
+sig_func = ecg_filter(sig, fs);
+fprintf('Max difference between ecg_filter and filter_design: %g\n', ...
+    max(abs(sig_func - sig_filtfilt)));
