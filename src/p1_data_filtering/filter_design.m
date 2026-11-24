@@ -32,6 +32,7 @@ f = (0:floor(N/2))' * fs / N;          % frequency axis (Hz)
 
 figure;
 semilogy(f, P)
+ylim([1e-8 1e2])
 xlabel('Frequency (Hz)'); ylabel('Power');
 title(['Record ' record_id ' - raw spectrum (60 s)'])
 xlim([0 fs/2]); grid on
