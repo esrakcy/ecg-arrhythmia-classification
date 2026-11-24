@@ -1,5 +1,5 @@
 % classify_beats.m
-% MIT-BIH DS1 / DS2 AAMI siniflandirma ve tahmin dosyasi (results/tahmin.mat) uretimi.
+% MIT-BIH DS1 / DS2 AAMI siniflandirma ve agirlikli LDA tahmin dosyasi (results/tahmin.mat) uretimi.
 
 clear; clc;
 
@@ -18,8 +18,25 @@ ds2_ids = [100, 103, 105, 111, 113, 117, 121, 123, 200, 202, ...
 [X_ds1, y_ds1] = extract_features(data_dir, ds1_ids);
 [X_ds2, ~]     = extract_features(data_dir, ds2_ids);
 
-%% 3. Model Egitimi (Yalnizca DS1) ve DS2 Tahmini
-model = fitcecoc(X_ds1, y_ds1, 'ClassNames', 1:5);
+%% 3. Agirlikli LDA Model Egitimi (Yalnizca DS1) ve DS2 Tahmini
+classes = 1:5;
+n_train = numel(y_ds1);
+obs_w   = ones(n_train, 1);
+
+for c = classes
+    idx_c = (y_ds1 == c);
+    cnt_c = sum(idx_c);
+    if cnt_c > 0
+        obs_w(idx_c) = n_train / (numel(classes) * cnt_c);
+    end
+end
+
+model = fitcdiscr(X_ds1, y_ds1, ...
+    'DiscrimType', 'linear', ...
+    'ClassNames', classes, ...
+    'Weights', obs_w, ...
+    'FillCoeffs', 'off');
+
 [yPred_raw, score_mat] = predict(model, X_ds2);
 
 v_col = find(model.ClassNames == 3, 1);
@@ -28,7 +45,7 @@ yPred = reshape(double(yPred_raw), 1, n);
 score = reshape(double(score_mat(:, v_col)), 1, n);
 
 save(fullfile(results_dir, 'tahmin.mat'), 'yPred', 'score');
-fprintf('tahmin.mat kaydedildi -> yPred: 1x%d, score: 1x%d\n', n, n);
+fprintf('tahmin.mat (agirlikli LDA) kaydedildi -> yPred: 1x%d, score: 1x%d\n', n, n);
 
 %% Yerel Fonksiyonlar
 function [X, y] = extract_features(mitdb_dir, rec_ids)
