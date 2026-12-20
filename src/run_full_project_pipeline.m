@@ -1,14 +1,37 @@
 function summary = run_full_project_pipeline(opts)
-% RUN_FULL_PROJECT_PIPELINE Unified P1 -> P5 runner for MIT-BIH AAMI pipeline.
+% RUN_FULL_PROJECT_PIPELINE  Run the whole MIT-BIH AAMI pipeline, Part 1 -> Part 5.
+%
+%   summary = RUN_FULL_PROJECT_PIPELINE() runs, in order:
+%     Part 1  prepare_data.m         data/mitdb -> data/processed (only if
+%                                    data/processed is missing or run_p1=true)
+%     Part 2  evaluate_p2_44_records Pan-Tompkins Se/PPV on 44 records
+%     Part 3  run_full_dataset_pipeline  features -> results/features (only if
+%                                    the feature files are missing or run_p3=true)
+%     Part 4  classify_beats         weighted LDA -> results/tahmin.mat
+%     Part 5  evaluate_beats         DS2 confusion matrix and per-class metrics
+%     + step4_visuals_and_importance and summary table figures (results/figures)
+%
+%   summary = RUN_FULL_PROJECT_PIPELINE(opts) with optional fields:
+%     run_p1          force Part 1 (needs the WFDB Toolbox)    (default false)
+%     run_p1_checks   run explore_record.m and filter_design.m (default false)
+%     run_p2          44-record detector evaluation             (default true)
+%     run_p2_single   detect_rpeaks on p2_record_id             (default false)
+%     run_p2_demo     run_p2_demo on p2_record_id               (default false)
+%     save_p2_figures save the two optional P2 figures          (default false)
+%     p2_record_id    record for the optional P2 steps          (default '100')
+%     run_p3          force feature extraction                  (default false)
+%     classifier      'rusboost' or 'lda' (baseline)            (default 'rusboost')
+%     run_analysis    Part 3 analysis figures                   (default true)
+%     verbose         print progress                            (default true)
 
     if nargin < 1 || ~isstruct(opts), opts = struct(); end
     opts = apply_pipeline_defaults(opts);
 
-    root = resolve_repo_root(pwd);
+    % This file lives in <root>/src
+    root = fileparts(fileparts(mfilename('fullpath')));
     addpath(genpath(fullfile(root, 'src')));
 
     p1_dir   = fullfile(root, 'src', 'p1_data_filtering');
-    p2_dir   = fullfile(root, 'src', 'p2_rpeak_detection'); %#ok<NASGU>
     proc_dir = fullfile(root, 'data', 'processed');
     feat_dir = fullfile(root, 'results', 'features');
 
@@ -18,17 +41,15 @@ function summary = run_full_project_pipeline(opts)
 
     summary = struct('root', root);
 
-    % --- P1: Veri hazirlama ve filtreleme (44 kayit -> data/processed) ---
-    if opts.run_p1
+    % --- Part 1: data preparation and filtering (44 records -> data/processed) ---
+    if opts.run_p1 || ~isfolder(proc_dir)
         p1_script = fullfile(p1_dir, 'prepare_data.m');
-        assert(isfile(p1_script), 'P1 prepare_data.m bulunamadi: %s', p1_script);
+        assert(isfile(p1_script), 'Part 1 prepare_data.m not found: %s', p1_script);
         run_script_safe(p1_script);
-        summary.p1_done = true;
-    else
-        summary.p1_done = isfolder(proc_dir);
     end
+    summary.p1_done = isfolder(proc_dir);
 
-    % Opsiyonel P1 tek kayit inceleme / filtre spektrum betikleri
+    % Optional Part 1 single-record exploration / filter design scripts
     if opts.run_p1_checks
         p1_checks = struct();
         explore_fp = fullfile(p1_dir, 'explore_record.m');
@@ -44,7 +65,7 @@ function summary = run_full_project_pipeline(opts)
         summary.p1_checks = p1_checks;
     end
 
-    % --- P2: Pan-Tompkins R-tepe tespiti ve 44 kayit degerlendirmesi ---
+    % --- Part 2: Pan-Tompkins R-peak detection and 44-record evaluation ---
     if opts.run_p2_single
         p2_single_opts = struct( ...
             'verbose', opts.verbose, ...
@@ -57,35 +78,28 @@ function summary = run_full_project_pipeline(opts)
     if opts.run_p2_demo
         p2_demo_opts = struct( ...
             'save_figures', opts.save_p2_figures, ...
-            'plot_stages', true, ...
-            'pt_opts', opts.pt_opts);
+            'plot_stages', true);
         summary.p2_demo = run_p2_demo(opts.p2_record_id, p2_demo_opts);
     end
 
     if opts.run_p2
         p2_opts = struct( ...
-            'prefer_processed', true, ...
             'tolerance_sec', 0.150, ...
             'save_csv', true, ...
-            'verbose', opts.verbose, ...
-            'pt_opts', opts.pt_opts);
+            'verbose', opts.verbose);
         summary.p2 = evaluate_p2_44_records(p2_opts);
     end
 
-    % --- P3: Segmentasyon, ozellik cikarma ve normalizasyon ---
+    % --- Part 3: segmentation, feature extraction and normalisation ---
+    % Uses the reference R-peaks so that every beat has a true label;
+    % set peak_source = 'detected' to use the Pan-Tompkins peaks instead.
     if opts.run_p3 || ~isfile(ds1_path) || ~isfile(ds2_path)
         p3_opts = struct( ...
             'prefer_processed', true, ...
             'peak_source', 'reference', ...
             'match_tol_sec', 0.150, ...
             'save_files', true, ...
-            'save_version', 'v7', ...
-            'local_staging', true, ...
-            'checkpoint_every', 5, ...
-            'resume', opts.resume_p3, ...
-            'overwrite', opts.overwrite_p3, ...
-            'verbose', opts.verbose, ...
-            'pt_opts', opts.pt_opts);
+            'verbose', opts.verbose);
         summary.p3 = run_full_dataset_pipeline(p3_opts);
         ds1_path = char(summary.p3.ds1_path);
         ds2_path = char(summary.p3.ds2_path);
@@ -93,27 +107,19 @@ function summary = run_full_project_pipeline(opts)
         summary.p3_cached = struct('ds1_path', ds1_path, 'ds2_path', ds2_path);
     end
 
-    % --- P4: Agirlikli LDA siniflandirma (results/tahmin.mat) ---
-    summary.p4 = classify_beats(ds1_path, ds2_path, pred_path);
+    % --- Part 4: classification trained on DS1 (results/tahmin.mat) ---
+    summary.p4 = classify_beats(ds1_path, ds2_path, pred_path, opts.classifier);
 
-    % --- P5: DS2 degerlendirme ve karisiklik matrisi ---
+    % --- Part 5: DS2 evaluation and confusion matrix ---
     summary.p5 = evaluate_beats(pred_path, ds2_path);
 
-    % --- Opsiyonel P3 analiz figurleri ---
+    % --- Optional Part 3 analysis figures ---
     if opts.run_analysis
-        cands = { ...
-            fullfile(root, 'src', 'p3_segmentation_features', 'step4_analysis.m'), ...
-            fullfile(root, 'src', 'p3_segmentation_features', 'step4_anaylsis.m')};
-        for k = 1:numel(cands)
-            if isfile(cands{k})
-                run_script_safe(cands{k});
-                summary.analysis_done = true;
-                break;
-            end
-        end
+        summary.analysis = step4_visuals_and_importance(ds1_path, ds2_path);
+        summary.analysis_done = true;
     end
 
-    % --- Sunum icin ozet tablo figurleri ---
+    % --- Summary table figures for the presentation ---
     save_summary_tables_as_figures(summary, root, ds1_path, ds2_path, pred_path);
 end
 
@@ -133,15 +139,9 @@ function opts = apply_pipeline_defaults(opts)
         'save_p2_figures', false, ...
         'p2_record_id', '100', ...
         'run_p3', false, ...
-        'resume_p3', true, ...
-        'overwrite_p3', false, ...
+        'classifier', 'rusboost', ...
         'run_analysis', true, ...
-        'verbose', true, ...
-        'pt_opts', struct( ...
-            'refractory_sec', 0.30, ...
-            'search_window_sec', 0.10, ...
-            'min_distance_sec', 0.12, ...
-            'use_abs_peak', true));
+        'verbose', true);
     fns = fieldnames(defaults);
     for i = 1:numel(fns)
         f = fns{i};
@@ -151,26 +151,12 @@ function opts = apply_pipeline_defaults(opts)
     end
 end
 
-function root = resolve_repo_root(start_dir)
-    here = fileparts(mfilename('fullpath'));
-    candidates = {start_dir, fileparts(here), fileparts(fileparts(here)), '/MATLAB Drive'};
-    for i = 1:numel(candidates)
-        c = candidates{i};
-        if isfolder(fullfile(c, 'data', 'mitdb')) || ...
-           isfolder(fullfile(c, 'data', 'processed')) || ...
-           isfolder(fullfile(c, 'results', 'features'))
-            root = c;
-            return;
-        end
-    end
-    root = start_dir;
-end
-
 function save_summary_tables_as_figures(summary, root, ds1_path, ds2_path, pred_path)
     fig_dir = fullfile(root, 'results', 'figures');
     if ~isfolder(fig_dir), mkdir(fig_dir); end
 
-    % 1) P2 Genel Performans Tablosu (DS1 / DS2 / OVERALL — 44 satirlik tabloyu atlar)
+    % 1) Part 2 aggregate detector performance (DS1 / DS2 / OVERALL rows;
+    %    falls back to the 44-record CSV when Part 2 was not run)
     agg = pick_aggregate_table(summary);
     if ~isempty(agg) && all(ismember({'TP', 'FP', 'FN', 'Sensitivity', 'PPV'}, agg.Properties.VariableNames))
         if ismember('Group', agg.Properties.VariableNames)
@@ -214,7 +200,7 @@ function save_summary_tables_as_figures(summary, root, ds1_path, ds2_path, pred_
         end
     end
 
-    % 2) P3 / Boru Hatti Ozeti Tablosu (tasmasiz satirlar)
+    % 2) Pipeline status per part and where its output is stored
     p3_mode = 'Computed';
     if isfield(summary, 'p3_cached')
         p3_mode = 'Cached';
@@ -233,7 +219,7 @@ function save_summary_tables_as_figures(summary, root, ds1_path, ds2_path, pred_
         'P1-P5 Pipeline & P3 Feature Cache Summary', ...
         fullfile(fig_dir, 'table_p3_pipeline_summary.png'), [100 100 1140 390]);
 
-    % 3) P5 AAMI Sinif Metrikleri Tablosu
+    % 3) Part 5 per-class AAMI metrics on DS2
     m = [];
     if isfield(summary, 'p5')
         m = pick_first_table(summary.p5, {'metrics', 'metrics_table', 'class_metrics', 'table', 'summary'});
@@ -252,7 +238,7 @@ function save_summary_tables_as_figures(summary, root, ds1_path, ds2_path, pred_
             cellstr(compose('%.3f', double(m.Recall))), ...
             cellstr(compose('%.3f', double(m.F1)))];
         draw_styled_table(data2, {'True', 'Pred', 'Precision', 'Recall', 'F1'}, rows2, ...
-            'DS2 AAMI Classification Metrics (LDA Baseline)', ...
+            sprintf('DS2 AAMI Classification Metrics (%s)', classifier_label(summary)), ...
             fullfile(fig_dir, 'table_p5_metrics.png'), [100 100 880 340]);
     end
 end
@@ -286,6 +272,14 @@ function short_p = shorten_artifact_path(fp, root)
         short_p = s(numel(prefix)+1:end);
     else
         short_p = s;
+    end
+    short_p = strrep(short_p, '\', '/');
+end
+
+function lbl = classifier_label(summary)
+    lbl = 'RUSBoost';
+    if isfield(summary, 'p4') && isfield(summary.p4, 'method') && strcmp(summary.p4.method, 'lda')
+        lbl = 'Weighted LDA Baseline';
     end
 end
 
@@ -321,6 +315,7 @@ function draw_styled_table(data, col_names, row_names, title_str, out_path, pos)
     nC = numel(col_names);
 
     f = figure('Name', title_str, 'NumberTitle', 'off', 'Color', 'w', 'Position', pos);
+    if isprop(f, 'Theme'), f.Theme = 'light'; end   % R2025a+: ignore dark desktop theme
     ax = axes(f, 'Position', [0.02 0.04 0.96 0.80]);
     axis(ax, [0 nC+1 0 nR+1]);
     axis(ax, 'off');
